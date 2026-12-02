@@ -26,6 +26,7 @@ import integrations
 HERE = Path(__file__).parent
 SETTINGS_FILE = HERE / "report_settings.json"
 ACTION_LOG = HERE / "action_log.jsonl"
+GROUP_FILE = HERE / "group_activity.json"  # only counts: no message text is stored
 _lock = threading.Lock()
 
 
@@ -152,12 +153,37 @@ def yesterday_actions() -> str:
     return "\n".join(done[-10:] + ([f"  ({rejected} ta kaj apni reject korechilen)"] if rejected else []))
 
 
+def record_group_message(title: str, user_id) -> None:
+    with _lock:
+        try:
+            data = json.loads(GROUP_FILE.read_text()) if GROUP_FILE.exists() else {}
+        except ValueError:
+            data = {}
+        day = data.setdefault(date.today().isoformat(), {})
+        g = day.setdefault(title, {"messages": 0, "people": []})
+        g["messages"] += 1
+        if user_id is not None and user_id not in g["people"]:
+            g["people"].append(user_id)
+        keep = sorted(data)[-14:]  # two weeks is plenty
+        GROUP_FILE.write_text(json.dumps({k: data[k] for k in keep}, indent=1, ensure_ascii=False))
+
+
+def group_activity() -> str:
+    day = (date.today() - timedelta(days=1)).isoformat()
+    data = json.loads(GROUP_FILE.read_text()).get(day, {}) if GROUP_FILE.exists() else {}
+    if not data:
+        return "  Gotokal kono group e message ashe nai (ba bot bondho chilo)."
+    return "\n".join(f"  • {title}: {g['messages']} ta message, {len(g['people'])} jon"
+                     for title, g in sorted(data.items(), key=lambda kv: -kv[1]["messages"]))
+
+
 def build_report() -> str:
     today = datetime.now().strftime("%A, %d %B %Y")
     parts = [f"📊 Aajker report — {today}",
              _section("📅 Aajker meeting", meetings_today),
              _section("✉️ Inbox", unread_email),
              _section("✅ Open task", open_tasks),
+             _section("👥 Gotokal group activity", group_activity),
              _section("📝 Gotokal assistant ja korechilo", yesterday_actions),
              "Kono kaj korte chaile likhe pathan. /report_time HH:MM diye shomoy bodlan."]
     return "\n\n".join(parts)

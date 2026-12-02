@@ -51,6 +51,8 @@ OWNER_ID = os.environ.get("TELEGRAM_OWNER_ID", "").strip()
 API = f"https://api.telegram.org/bot{TOKEN}"
 APPROVAL_TIMEOUT = 30 * 60  # seconds; unanswered approvals are rejected
 MAX_MSG = 4000
+STARTED = time.time()
+STALE_AFTER = 5 * 60  # messages older than this when the bot starts are not run as tasks
 
 HELP = (
     "🤖 Ami apnar personal assistant.\n\n"
@@ -373,8 +375,19 @@ def handle_update(u: dict, approvals: "Approvals", jobs: "queue.Queue") -> None:
 
     msg = u.get("message") or {}
     text = (msg.get("text") or "").strip()
-    chat_id, user_id = msg.get("chat", {}).get("id"), msg.get("from", {}).get("id")
+    chat = msg.get("chat", {})
+    chat_id, user_id = chat.get("id"), msg.get("from", {}).get("id")
+    if chat.get("type") in ("group", "supergroup", "channel"):
+        # Never answer in groups: only count activity for the daily report.
+        daily_report.record_group_message(chat.get("title") or str(chat_id), user_id)
+        return
     if not text or chat_id is None:
+        return
+    if msg.get("date", STARTED) < STARTED - STALE_AFTER:
+        log(f"skipped old message from {user_id} (sent while the bot was off): {text[:40]!r}")
+        if is_owner(user_id):
+            send(chat_id, f"⏭ Bot bondho thakar shomoy pathano message ta bad dilam: “{text[:80]}”\n"
+                          "Dorkar hole abar pathan.")
         return
     log(f"message from {user_id}: {text[:60]!r}")
     if not OWNER_ID:
