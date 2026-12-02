@@ -134,6 +134,26 @@ Log dekhte: `logs/bot.log`. Auto-start bondho korte: `./install_mac_service.sh -
 
 Bot er command: `/new` notun conversation · `/files` banano file · `/tasks` task list · `/help`
 
+### Daily report (protidin automatic)
+
+Bot protidin **sokal 8:00 tay** (Mac er ghori onujayi) apnake ekta report pathay:
+
+- 📅 Aajker meeting (Google Calendar connect thakle)
+- ✉️ Koyta unread email ar shesh 5 tar sender/subject (Gmail setup thakle; kono email "read" hoye jay na)
+- ✅ Open task — overdue ar aajker gulo chinhito
+- 📝 Gotokal assistant ki ki korechilo (approve/reject)
+
+Eta apnar Mac e toiri hoy — kichu pathay ba bodlay na, tai kono approval lage na ar AI khoroch nai.
+Mac ghumiye thakle, jagar por shei diner report ta pathiye dey.
+
+| Command | Kaj |
+|---|---|
+| `/report` | Report ta ekhoni pathao |
+| `/report_time 07:30` | Protidin er shomoy bodlao (24-ghonta format) |
+| `/report_off` / `/report_on` | Daily report bondho / chalu |
+
+Terminal e dekhte: `python3 daily_report.py`
+
 ### Bot uttor dicche na? (Troubleshooting)
 
 Bot je Mac e chole, sekhane Terminal e chalan:
@@ -235,6 +255,7 @@ same assistant (a new version) rather than making a new one.
 | `integrations.py` | Google Calendar, Google Drive, WhatsApp, Facebook Page actions |
 | `telegram_bot.py` / `install_mac_service.sh` | Telegram bot with approval buttons; Mac auto-start |
 | `check_bot.py` | Finds out why the bot isn't answering |
+| `daily_report.py` | The daily Telegram report and its schedule (`report_settings.json`, not committed) |
 | `.env.example` | Template for your private settings (copy to `.env`, never commit) |
 | `connect_google.py` | One-time Google login (saves `google_token.json`, not committed) |
 | `action_log.jsonl` / `tasks.json` | Your approval history and task list (local, not committed) |

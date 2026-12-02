@@ -9,3 +9,4 @@ tasks.json
 google_credentials.json
 google_token.json
 logs/
+report_settings.json

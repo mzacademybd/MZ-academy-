@@ -44,6 +44,7 @@ import requests  # noqa: E402
 
 import agent_config as cfg  # noqa: E402
 import chat  # noqa: E402  (reuses session, preview, action and file helpers)
+import daily_report  # noqa: E402
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 OWNER_ID = os.environ.get("TELEGRAM_OWNER_ID", "").strip()
@@ -58,6 +59,9 @@ HELP = (
     "/new — notun conversation shuru\n"
     "/files — ami je file banayechi segulo pathao\n"
     "/tasks — apnar task list\n"
+    "/report — aajker report ekhon pathao\n"
+    "/report_time 08:00 — daily report er shomoy bodlao\n"
+    "/report_off · /report_on — daily report bondho / chalu\n"
     "/help — ei message"
 )
 
@@ -270,6 +274,8 @@ def worker(jobs: "queue.Queue", assistant: Assistant) -> None:
                 send(chat_id, "🆕 Notun conversation shuru. Ki korte hobe?")
             elif text == "/files":
                 assistant.send_files(chat_id)
+            elif text == "/report":
+                send(chat_id, daily_report.build_report())
             elif text == "/tasks":
                 import actions
                 send(chat_id, "✅ Tasks:\n" + actions.list_tasks())
@@ -303,6 +309,10 @@ def main() -> None:
     jobs: "queue.Queue" = queue.Queue()
     if assistant:
         threading.Thread(target=worker, args=(jobs, assistant), daemon=True).start()
+        threading.Thread(target=daily_report.run_scheduler,
+                         args=(lambda text: send(OWNER_ID, text),), daemon=True).start()
+        st = daily_report.load_settings()
+        log(f"Daily report: {'on at ' + st['time'] if st['enabled'] else 'off'}")
 
     offset = None
     while True:
@@ -321,6 +331,27 @@ def main() -> None:
                 handle_update(u, approvals, jobs)
             except Exception:  # one bad update must never stop the bot
                 log("update failed:\n" + traceback.format_exc())
+
+
+def report_setting(text: str) -> str:
+    cmd, _, arg = text.partition(" ")
+    if cmd == "/report_off":
+        daily_report.save_settings(enabled=False)
+        return "🔕 Daily report bondho. Abar chalu korte /report_on"
+    if cmd == "/report_on":
+        st = daily_report.save_settings(enabled=True)
+        return f"🔔 Daily report chalu — protidin {st['time']} e pathabo."
+    if cmd == "/report_time":
+        hhmm = daily_report.parse_time(arg)
+        if not hhmm:
+            return "Shomoy ta 24-ghonta format e likhun, jemon:  /report_time 07:30"
+        st = daily_report.load_settings()
+        changes = {"time": hhmm, "enabled": True}
+        if hhmm > time.strftime("%H:%M") and st.get("last_sent") == time.strftime("%Y-%m-%d"):
+            changes["last_sent"] = ""  # later today: send again at the new time
+        daily_report.save_settings(**changes)
+        return f"⏰ Thik ache — protidin {hhmm} e report pathabo (Mac er ghori onujayi)."
+    return "Command ta chini na. /help dekhun."
 
 
 def handle_update(u: dict, approvals: "Approvals", jobs: "queue.Queue") -> None:
@@ -356,6 +387,9 @@ def handle_update(u: dict, approvals: "Approvals", jobs: "queue.Queue") -> None:
         return
     if text in ("/start", "/help"):
         send(chat_id, HELP)
+        return
+    if text.startswith("/report_"):
+        send(chat_id, report_setting(text))
         return
     if approvals.on_text(text):
         send(chat_id, "✏️ Thik ache, change ta assistant ke janalam.")
