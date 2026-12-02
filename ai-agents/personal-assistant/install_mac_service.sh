@@ -15,6 +15,14 @@ if [ "$1" = "--remove" ]; then
   exit 0
 fi
 
+case "$DIR" in
+  "$HOME/Desktop/"*|"$HOME/Documents/"*|"$HOME/Downloads/"*|"$HOME/Library/Mobile Documents/"*)
+    echo "❌ Ei folder ($DIR) Desktop/Documents/Downloads/iCloud er bhitore."
+    echo "   macOS auto-start service ke ei folder porte dey na, tai bot chalu hobe na."
+    echo "   Folder ta home e shoran:  mv \"$(cd .. && cd .. && pwd)\" ~/   tarpor oikhan theke abar chalan."
+    exit 1;;
+esac
+
 PY="$(command -v python3)"
 [ -n "$PY" ] || { echo "python3 not found. Install Python first (README step 1)."; exit 1; }
 [ -f .env ] || { echo "Missing .env file. Copy .env.example to .env and fill it in."; exit 1; }

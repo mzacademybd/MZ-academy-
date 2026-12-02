@@ -134,6 +134,27 @@ Log dekhte: `logs/bot.log`. Auto-start bondho korte: `./install_mac_service.sh -
 
 Bot er command: `/new` notun conversation · `/files` banano file · `/tasks` task list · `/help`
 
+### Bot uttor dicche na? (Troubleshooting)
+
+Bot je Mac e chole, sekhane Terminal e chalan:
+
+```bash
+cd ~/MZ-academy-/ai-agents/personal-assistant
+python3 check_bot.py
+```
+
+Eta .env settings, Telegram token, auto-start service ar log check kore, ar apnake ekta test message
+pathay. ❌ chinho dewa line gulor ➜ fix ta korun. Sobcheye common karon:
+
+- **Mac ghumiye ache / lid bondho / internet nai** — bot shudhu Mac chalu thaklei kaj kore.
+- **`TELEGRAM_OWNER_ID` khali** — bot shudhu "Setup baki" message dey, kono kaj kore na.
+- **Folder ta Desktop/Documents/Downloads e** — macOS auto-start service ke ei folder porte dey na.
+  Folder ta home e (`~/MZ-academy-`) rakhun, tarpor `./install_mac_service.sh` abar chalan.
+- **Bot er duita copy cholche** (Terminal e ekta + service ekta) — Terminal er ta `Ctrl + C` diye bondho korun.
+- **Token bodle geche** — @BotFather theke notun token niye .env e boshan.
+
+Settings bodlanor por service restart korun: `./install_mac_service.sh`
+
 ## How it works
 
 - **Agent**: Claude with your instructions (`agent_config.py`).
@@ -213,6 +234,7 @@ same assistant (a new version) rather than making a new one.
 | `actions.py` | The real actions (email, inbox, invites, tasks) — run on your computer |
 | `integrations.py` | Google Calendar, Google Drive, WhatsApp, Facebook Page actions |
 | `telegram_bot.py` / `install_mac_service.sh` | Telegram bot with approval buttons; Mac auto-start |
+| `check_bot.py` | Finds out why the bot isn't answering |
 | `.env.example` | Template for your private settings (copy to `.env`, never commit) |
 | `connect_google.py` | One-time Google login (saves `google_token.json`, not committed) |
 | `action_log.jsonl` / `tasks.json` | Your approval history and task list (local, not committed) |

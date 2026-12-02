@@ -64,13 +64,18 @@ HELP = (
 
 # ----------------------------------------------------------------------------- Telegram
 
+LAST_ERROR: dict = {}
+
+
 def tg(method: str, **params):
+    LAST_ERROR.clear()
     for attempt in range(4):
         try:
             r = requests.post(f"{API}/{method}", json=params, timeout=70)
             data = r.json()
         except (requests.RequestException, ValueError) as e:
             log(f"telegram {method} failed: {e}")
+            LAST_ERROR.update(code=0, description=str(e))
             time.sleep(2 ** attempt)
             continue
         if data.get("ok"):
@@ -78,7 +83,8 @@ def tg(method: str, **params):
         if data.get("error_code") == 429:
             time.sleep(data.get("parameters", {}).get("retry_after", 3))
             continue
-        log(f"telegram {method} error: {data.get('description')}")
+        LAST_ERROR.update(code=data.get("error_code"), description=data.get("description"))
+        log(f"telegram {method} error {data.get('error_code')}: {data.get('description')}")
         return None
     return None
 
@@ -282,8 +288,13 @@ def main() -> None:
     if not TOKEN:
         sys.exit("TELEGRAM_BOT_TOKEN missing. Put it in the .env file (see README.md).")
     me = tg("getMe")
-    if not me:
-        sys.exit("Telegram rejected the token. Check TELEGRAM_BOT_TOKEN in .env.")
+    while not me:
+        if LAST_ERROR.get("code") in (401, 404):
+            sys.exit("Telegram rejected the token. Check TELEGRAM_BOT_TOKEN in .env "
+                     "(copy it again from @BotFather).")
+        log("Telegram reach kora jacche na (internet?). 30 second por abar chesta korbo…")
+        time.sleep(30)
+        me = tg("getMe")
     tg("deleteWebhook")  # we use polling
     log(f"Bot @{me['username']} is running. Owner id: {OWNER_ID or 'NOT SET'}")
 
@@ -296,49 +307,65 @@ def main() -> None:
     offset = None
     while True:
         updates = tg("getUpdates", timeout=50, offset=offset,
-                     allowed_updates=["message", "callback_query"]) or []
+                     allowed_updates=["message", "callback_query"])
+        if updates is None:
+            if LAST_ERROR.get("code") == 409:
+                log("CONFLICT: bot er arekta copy already cholche (Terminal e ba onno computer e). "
+                    "Shudhu ekta copy rakhun — Terminal er ta Ctrl + C diye bondho korun.")
+                tg("deleteWebhook")
+            time.sleep(10)  # don't hammer Telegram while it's failing
+            continue
         for u in updates:
             offset = u["update_id"] + 1
-            if "callback_query" in u:
-                cq = u["callback_query"]
-                if not is_owner(cq["from"]["id"]):
-                    tg("answerCallbackQuery", callback_query_id=cq["id"], text="Not allowed")
-                    continue
-                choice, _, key = cq.get("data", "").partition("|")
-                note = approvals.on_button(choice, key)
-                tg("answerCallbackQuery", callback_query_id=cq["id"], text=note)
-                if choice in ("y", "n"):  # remove the buttons once decided
-                    tg("editMessageReplyMarkup", chat_id=cq["message"]["chat"]["id"],
-                       message_id=cq["message"]["message_id"], reply_markup={"inline_keyboard": []})
-                if choice == "e":
-                    send(cq["message"]["chat"]["id"], note)
-                continue
+            try:
+                handle_update(u, approvals, jobs)
+            except Exception:  # one bad update must never stop the bot
+                log("update failed:\n" + traceback.format_exc())
 
-            msg = u.get("message") or {}
-            text = (msg.get("text") or "").strip()
-            chat_id, user_id = msg.get("chat", {}).get("id"), msg.get("from", {}).get("id")
-            if not text or chat_id is None:
-                continue
-            if not OWNER_ID:
-                send(chat_id, f"Setup baki: apnar Telegram ID holo {user_id}.\n"
-                              f".env file e likhun:  TELEGRAM_OWNER_ID={user_id}\n"
-                              "tarpor bot abar chalu korun.")
-                continue
-            if not is_owner(user_id):
-                send(chat_id, "🔒 Eta ekta private assistant. Dukkhito, apni use korte parben na.")
-                continue
-            if text in ("/start", "/help"):
-                send(chat_id, HELP)
-                continue
-            if approvals.on_text(text):
-                send(chat_id, "✏️ Thik ache, change ta assistant ke janalam.")
-                continue
-            if approvals.has_pending():
-                send(chat_id, "👆 Age upor er ✅ Approve / ❌ Reject / ✏️ Change button chapun. "
-                              "Ei message ta tar pore korbo.")
-            elif not jobs.empty():
-                send(chat_id, "⏳ Ager kaj ta cholche, eta tar porei korbo.")
-            jobs.put((chat_id, text))
+
+def handle_update(u: dict, approvals: "Approvals", jobs: "queue.Queue") -> None:
+    """Handle one Telegram update (a message or a button tap)."""
+    if "callback_query" in u:
+        cq = u["callback_query"]
+        if not is_owner(cq["from"]["id"]):
+            tg("answerCallbackQuery", callback_query_id=cq["id"], text="Not allowed")
+            return
+        choice, _, key = cq.get("data", "").partition("|")
+        note = approvals.on_button(choice, key)
+        tg("answerCallbackQuery", callback_query_id=cq["id"], text=note)
+        if choice in ("y", "n"):  # remove the buttons once decided
+            tg("editMessageReplyMarkup", chat_id=cq["message"]["chat"]["id"],
+               message_id=cq["message"]["message_id"], reply_markup={"inline_keyboard": []})
+        if choice == "e":
+            send(cq["message"]["chat"]["id"], note)
+        return
+
+    msg = u.get("message") or {}
+    text = (msg.get("text") or "").strip()
+    chat_id, user_id = msg.get("chat", {}).get("id"), msg.get("from", {}).get("id")
+    if not text or chat_id is None:
+        return
+    log(f"message from {user_id}: {text[:60]!r}")
+    if not OWNER_ID:
+        send(chat_id, f"Setup baki: apnar Telegram ID holo {user_id}.\n"
+                      f".env file e likhun:  TELEGRAM_OWNER_ID={user_id}\n"
+                      "tarpor bot abar chalu korun.")
+        return
+    if not is_owner(user_id):
+        send(chat_id, "🔒 Eta ekta private assistant. Dukkhito, apni use korte parben na.")
+        return
+    if text in ("/start", "/help"):
+        send(chat_id, HELP)
+        return
+    if approvals.on_text(text):
+        send(chat_id, "✏️ Thik ache, change ta assistant ke janalam.")
+        return
+    if approvals.has_pending():
+        send(chat_id, "👆 Age upor er ✅ Approve / ❌ Reject / ✏️ Change button chapun. "
+                      "Ei message ta tar pore korbo.")
+    elif not jobs.empty():
+        send(chat_id, "⏳ Ager kaj ta cholche, eta tar porei korbo.")
+    jobs.put((chat_id, text))
 
 
 if __name__ == "__main__":
