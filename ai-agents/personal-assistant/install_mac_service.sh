@@ -26,8 +26,15 @@ esac
 PY="$(command -v python3)"
 [ -n "$PY" ] || { echo "python3 not found. Install Python first (README step 1)."; exit 1; }
 [ -f .env ] || { echo "Missing .env file. Copy .env.example to .env and fill it in."; exit 1; }
-"$PY" -c "import anthropic, requests" || { echo "Run: $PY -m pip install -r requirements.txt"; exit 1; }
-[ -f assistant_ids.json ] || { echo "Run setup first: $PY setup_assistant.py"; exit 1; }
+"$PY" -m pip install -q -r requirements.txt 2>/dev/null || true
+"$PY" -c "import requests" || { echo "Run: $PY -m pip install requests"; exit 1; }
+if ! "$PY" -c "import anthropic" 2>/dev/null; then
+  echo "⚠️  $("$PY" --version) e AI library chole na (Python 3.10+ lage)."
+  echo "   Bot tobuo chalu hobe — daily report ar /tasks kaj korbe."
+  echo "   AI chalu korte: python.org/downloads theke Python 3.12 install kore ei script abar chalan."
+elif [ ! -f assistant_ids.json ]; then
+  echo "⚠️  AI setup baki: $PY setup_assistant.py  (bot tobuo report pathabe)"
+fi
 
 mkdir -p "$HOME/Library/LaunchAgents" logs
 cat > "$PLIST" <<PLISTEOF

@@ -98,6 +98,10 @@ if TOKEN:
         bad(f"Telegram e pouchano jacche na: {me.get('description')}", "Internet connection dekhun.")
 
 print("\n3. Anthropic (AI)")
+if sys.version_info < (3, 10):
+    bad(f"Python {sys.version.split()[0]} — AI library er jonno Python 3.10 ba notun lage.",
+        "python.org/downloads theke Python 3.12 install korun, tarpor Terminal notun kore khule: "
+        "python3 -m pip install -r requirements.txt")
 try:
     import anthropic
     anthropic.Anthropic().models.list(limit=1)

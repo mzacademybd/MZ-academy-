@@ -39,11 +39,25 @@ def load_env_file(path: Path = HERE / ".env") -> None:
 
 load_env_file()
 
-import anthropic  # noqa: E402
+AI_PROBLEM = ""  # why the AI part can't run; reports and /tasks still work without it
+try:
+    import anthropic  # noqa: E402
+except ImportError:
+    anthropic = None
+    if sys.version_info < (3, 10):
+        AI_PROBLEM = (f"Apnar Mac er Python {sys.version.split()[0]} — AI er jonno Python 3.10 ba notun lage.\n"
+                      "Fix: python.org/downloads theke Python 3.12 install korun, tarpor Terminal e:\n"
+                      "cd ~/MZ-academy-/ai-agents/personal-assistant\n"
+                      "python3 -m pip install -r requirements.txt\n"
+                      "./install_mac_service.sh")
+    else:
+        AI_PROBLEM = ("AI library install kora nai. Terminal e chalan:\n"
+                      "python3 -m pip install -r requirements.txt  tarpor  ./install_mac_service.sh")
 import requests  # noqa: E402
 
 import agent_config as cfg  # noqa: E402
-import chat  # noqa: E402  (reuses session, preview, action and file helpers)
+if anthropic:
+    import chat  # noqa: E402  (reuses session, preview, action and file helpers)
 import daily_report  # noqa: E402
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -267,25 +281,28 @@ def is_owner(user_id) -> bool:
     return bool(OWNER_ID) and str(user_id) == OWNER_ID
 
 
-def worker(jobs: "queue.Queue", assistant: Assistant) -> None:
+def worker(jobs: "queue.Queue", assistant: "Assistant | None") -> None:
     while True:
         chat_id, text = jobs.get()
         try:
-            if text == "/new":
-                assistant.session_id(fresh=True)
-                send(chat_id, "🆕 Notun conversation shuru. Ki korte hobe?")
-            elif text == "/files":
-                assistant.send_files(chat_id)
-            elif text == "/report":
+            if text == "/report":
                 send(chat_id, daily_report.build_report())
             elif text == "/tasks":
                 import actions
                 send(chat_id, "✅ Tasks:\n" + actions.list_tasks())
+            elif assistant is None:
+                send(chat_id, "⚠️ Report ar /tasks kaj korche, kintu AI assistant ekhon bondho:\n\n" + AI_PROBLEM)
+            elif text == "/new":
+                assistant.session_id(fresh=True)
+                send(chat_id, "🆕 Notun conversation shuru. Ki korte hobe?")
+            elif text == "/files":
+                assistant.send_files(chat_id)
             else:
                 assistant.turn(chat_id, text)
-        except anthropic.AuthenticationError:
-            send(chat_id, "⚠️ Anthropic API key kaj korche na. .env file e ANTHROPIC_API_KEY check korun.")
         except Exception as e:  # keep the bot alive no matter what
+            if anthropic and isinstance(e, anthropic.AuthenticationError):
+                send(chat_id, "⚠️ Anthropic API key kaj korche na. .env file e ANTHROPIC_API_KEY check korun.")
+                continue
             log("turn failed:\n" + traceback.format_exc())
             send(chat_id, f"⚠️ Somossya hoyeche: {type(e).__name__}: {str(e)[:300]}\nAbar chesta korun.")
         finally:
@@ -307,9 +324,17 @@ def main() -> None:
     log(f"Bot @{me['username']} is running. Owner id: {OWNER_ID or 'NOT SET'}")
 
     approvals = Approvals()
-    assistant = Assistant(approvals) if OWNER_ID else None
+    global AI_PROBLEM
+    assistant = None
+    if OWNER_ID and anthropic:
+        try:
+            assistant = Assistant(approvals)
+        except (Exception, SystemExit) as e:  # e.g. setup_assistant.py not run yet
+            AI_PROBLEM = f"AI start hoyni: {e}\nTerminal e chalan:  python3 setup_assistant.py"
+    if AI_PROBLEM:
+        log("AI assistant OFF (reports still work): " + AI_PROBLEM.replace("\n", " | "))
     jobs: "queue.Queue" = queue.Queue()
-    if assistant:
+    if OWNER_ID:
         threading.Thread(target=worker, args=(jobs, assistant), daemon=True).start()
         threading.Thread(target=daily_report.run_scheduler,
                          args=(lambda text: send(OWNER_ID, text),), daemon=True).start()
@@ -375,11 +400,11 @@ def handle_update(u: dict, approvals: "Approvals", jobs: "queue.Queue") -> None:
 
     msg = u.get("message") or {}
     text = (msg.get("text") or "").strip()
-    chat = msg.get("chat", {})
-    chat_id, user_id = chat.get("id"), msg.get("from", {}).get("id")
-    if chat.get("type") in ("group", "supergroup", "channel"):
+    room = msg.get("chat", {})
+    chat_id, user_id = room.get("id"), msg.get("from", {}).get("id")
+    if room.get("type") in ("group", "supergroup", "channel"):
         # Never answer in groups: only count activity for the daily report.
-        daily_report.record_group_message(chat.get("title") or str(chat_id), user_id)
+        daily_report.record_group_message(room.get("title") or str(chat_id), user_id)
         return
     if not text or chat_id is None:
         return
